@@ -1,0 +1,57 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Spanish strings.
+ *
+ * @package    mod_groupsignup
+ * @copyright  2026 misko92
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+defined('MOODLE_INTERNAL') || die();
+
+$string['allowchange'] = 'Los estudiantes pueden cambiar sus respuestas';
+$string['allowchange_help'] = 'Si está activado, los estudiantes pueden volver y cambiar sus respuestas en cualquier momento. Si está desactivado, sus primeras respuestas completas son definitivas; un profesor todavía puede cambiarlos de grupo en la página Grupos.';
+$string['completionsignup'] = 'El estudiante debe responder todas las preguntas';
+$string['completionsignup_desc'] = 'Responder todas las preguntas';
+$string['groupingids'] = 'Preguntas (agrupamientos)';
+$string['groupingids_help'] = 'Cada agrupamiento que elijas se convierte en una pregunta obligatoria. Las respuestas son los grupos de ese agrupamiento. Un estudiante que responde se agrega al grupo elegido y se quita de los demás grupos del agrupamiento. Las preguntas aparecen en el orden elegido aquí.';
+$string['groupsignup:addinstance'] = 'Agregar una nueva inscripción a grupos';
+$string['groupsignup:signup'] = 'Inscribirse en grupos';
+$string['groupsignup:view'] = 'Ver la inscripción a grupos';
+$string['groupsignup:viewreport'] = 'Ver el resumen de la inscripción a grupos';
+$string['instructions'] = 'Responde cada pregunta y luego guarda. Se te agregará a los grupos correspondientes.';
+$string['invalidchoice'] = 'Responde cada pregunta con una de las opciones dadas.';
+$string['lockedinfo'] = 'Tus respuestas son definitivas. Si algo está mal, pide a tu profesor que lo cambie.';
+$string['modulename'] = 'Inscripción a grupos';
+$string['modulename_help'] = 'La inscripción a grupos hace a los estudiantes una pregunta obligatoria por agrupamiento (por ejemplo Profesor, Hora y Clase) y los agrega a los grupos correspondientes en un solo paso. Los profesores ven cuántos estudiantes hay en cada grupo y quién todavía no se ha inscrito.';
+$string['modulenameplural'] = 'Inscripciones a grupos';
+$string['nogroupingschosen'] = 'No se eligió ningún agrupamiento';
+$string['nogroupingsincourse'] = 'Este curso todavía no tiene agrupamientos. Primero crea los agrupamientos (cada uno con los grupos de una pregunta) en la página Grupos.';
+$string['noinstances'] = 'No hay inscripciones a grupos en este curso.';
+$string['nosets'] = 'Esta inscripción todavía no tiene preguntas: ninguno de sus agrupamientos existe o tiene grupos.';
+$string['notanswered'] = 'Sin responder';
+$string['notsignedup'] = 'Todavía no inscritos ({$a})';
+$string['overview'] = 'Resumen';
+$string['overviewinfo'] = '{$a} estudiantes en este curso.';
+$string['pluginadministration'] = 'Administración de la inscripción a grupos';
+$string['pluginname'] = 'Inscripción a grupos';
+$string['privacy:metadata'] = 'La inscripción a grupos no guarda datos personales por sí misma. Las respuestas se guardan como membresías normales de grupos del curso.';
+$string['questions'] = 'Preguntas';
+$string['save'] = 'Guardar';
+$string['saved'] = 'Tus respuestas se guardaron.';
+$string['yoursignup'] = 'Estás inscrito como: {$a}';

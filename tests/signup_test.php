@@ -1,0 +1,187 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_groupsignup;
+
+use mod_groupsignup\local\signup;
+
+/**
+ * Tests for the sign-up logic, completion and restore.
+ *
+ * @package    mod_groupsignup
+ * @copyright  2026 misko92
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @covers     \mod_groupsignup\local\signup
+ * @covers     \mod_groupsignup\completion\custom_completion
+ * @covers     \mod_groupsignup\observer
+ */
+final class signup_test extends \advanced_testcase {
+    /** @var \stdClass course */
+    protected $course;
+    /** @var array group ids by name */
+    protected $g = [];
+    /** @var array grouping ids by name */
+    protected $gg = [];
+
+    /**
+     * Course with two groupings (Teachers: Smith/Jones; Sections: Chem A/Chem B) and one loose group.
+     */
+    protected function setUp(): void {
+        parent::setUp();
+        $this->resetAfterTest();
+        $gen = $this->getDataGenerator();
+        $this->course = $gen->create_course(['enablecompletion' => 1]);
+        $sets = ['Teachers' => ['Smith', 'Jones'], 'Sections' => ['Chem A', 'Chem B']];
+        foreach ($sets as $gname => $groups) {
+            $this->gg[$gname] = (int)$gen->create_grouping(['courseid' => $this->course->id, 'name' => $gname])->id;
+            foreach ($groups as $name) {
+                $this->g[$name] = (int)$gen->create_group(['courseid' => $this->course->id, 'name' => $name])->id;
+                $gen->create_grouping_group(['groupingid' => $this->gg[$gname], 'groupid' => $this->g[$name]]);
+            }
+        }
+        $this->g['Loose'] = (int)$gen->create_group(['courseid' => $this->course->id, 'name' => 'Loose'])->id;
+    }
+
+    /**
+     * Make an activity asking about both groupings.
+     *
+     * @param array $extra extra record fields
+     * @return \stdClass instance record (with ->cmid)
+     */
+    protected function make(array $extra = []): \stdClass {
+        return $this->getDataGenerator()->create_module('groupsignup', [
+            'course' => $this->course->id,
+            'groupingids' => $this->gg['Teachers'] . ',' . $this->gg['Sections'],
+        ] + $extra);
+    }
+
+    public function test_sets_follow_grouping_order(): void {
+        $s = new signup($this->make());
+        $sets = $s->sets();
+        $this->assertSame([$this->gg['Teachers'], $this->gg['Sections']], array_keys($sets));
+        $this->assertSame(['Jones', 'Smith'], array_values($sets[$this->gg['Teachers']]->groups));
+    }
+
+    public function test_save_moves_within_grouping_only(): void {
+        $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        groups_add_member($this->g['Loose'], $user->id);
+        $s = new signup($this->make());
+        $this->assertFalse($s->is_complete($user->id));
+
+        $s->save($user->id, [$this->gg['Teachers'] => $this->g['Smith'], $this->gg['Sections'] => $this->g['Chem B']]);
+        $this->assertTrue($s->is_complete($user->id));
+        $this->assertTrue(groups_is_member($this->g['Smith'], $user->id));
+        $this->assertTrue(groups_is_member($this->g['Chem B'], $user->id));
+
+        // Change one answer: moved within that grouping, the other answer and the loose group stay.
+        $s->save($user->id, [$this->gg['Teachers'] => $this->g['Jones'], $this->gg['Sections'] => $this->g['Chem B']]);
+        $this->assertFalse(groups_is_member($this->g['Smith'], $user->id));
+        $this->assertTrue(groups_is_member($this->g['Jones'], $user->id));
+        $this->assertTrue(groups_is_member($this->g['Chem B'], $user->id));
+        $this->assertTrue(groups_is_member($this->g['Loose'], $user->id));
+        $this->assertSame(
+            [$this->gg['Teachers'] => $this->g['Jones'], $this->gg['Sections'] => $this->g['Chem B']],
+            $s->current($user->id)
+        );
+    }
+
+    public function test_save_rejects_missing_or_foreign_answers(): void {
+        $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $s = new signup($this->make());
+        try {
+            // Chem A is not a group of the Teachers grouping.
+            $s->save($user->id, [$this->gg['Teachers'] => $this->g['Chem A'], $this->gg['Sections'] => $this->g['Chem B']]);
+            $this->fail('expected exception');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('invalidchoice', $e->errorcode);
+        }
+        $this->expectException(\moodle_exception::class);
+        $s->save($user->id, [$this->gg['Teachers'] => $this->g['Smith']]);
+    }
+
+    public function test_save_is_all_or_nothing(): void {
+        $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $s = new signup($this->make());
+        try {
+            $s->save($user->id, [$this->gg['Teachers'] => $this->g['Smith'], $this->gg['Sections'] => $this->g['Loose']]);
+        } catch (\moodle_exception $e) {
+            $this->assertFalse(groups_is_member($this->g['Smith'], $user->id));
+            return;
+        }
+        $this->fail('expected exception');
+    }
+
+    public function test_completion_follows_membership(): void {
+        $instance = $this->make(['completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionsignup' => 1]);
+        $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $cm = get_fast_modinfo($this->course)->get_cm($instance->cmid);
+        $completion = new \completion_info($this->course);
+        $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
+
+        (new signup($instance))->save(
+            $user->id,
+            [$this->gg['Teachers'] => $this->g['Smith'], $this->gg['Sections'] => $this->g['Chem A']]
+        );
+        $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
+
+        // A teacher removing the student from their section makes the activity incomplete again.
+        groups_remove_member($this->g['Chem A'], $user->id);
+        $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
+    }
+
+    public function test_restore_maps_groupings(): void {
+        global $CFG, $DB, $USER;
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        $this->setAdminUser();
+        $instance = $this->make();
+
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $this->course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id
+        );
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+
+        $newcourse = $this->getDataGenerator()->create_course();
+        $rc = new \restore_controller(
+            $backupid,
+            $newcourse->id,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id,
+            \backup::TARGET_EXISTING_ADDING
+        );
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+
+        $restored = $DB->get_record('groupsignup', ['course' => $newcourse->id], '*', MUST_EXIST);
+        $names = [];
+        foreach (signup::grouping_ids($restored) as $id) {
+            $grouping = $DB->get_record('groupings', ['id' => $id], '*', MUST_EXIST);
+            $this->assertEquals($newcourse->id, $grouping->courseid);
+            $names[] = $grouping->name;
+        }
+        $this->assertSame(['Teachers', 'Sections'], $names);
+        $this->assertNotEquals($instance->groupingids, $restored->groupingids);
+    }
+}

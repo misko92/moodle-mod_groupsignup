@@ -1,0 +1,63 @@
+@mod @mod_groupsignup
+Feature: Students sign up for one group per grouping in a single form
+  In order to sort students into teacher, period and class groups
+  As a student
+  I need to answer one required question per grouping and land in the matching groups
+
+  Background:
+    Given the following "users" exist:
+      | username | firstname | lastname | email                |
+      | teacher1 | Terry     | Teacher  | teacher1@example.com |
+      | student1 | Sam       | Student  | student1@example.com |
+      | student2 | Sue       | Student  | student2@example.com |
+    And the following "courses" exist:
+      | fullname  | shortname | enablecompletion |
+      | Chemistry | CHEM      | 1                |
+    And the following "course enrolments" exist:
+      | user     | course | role           |
+      | teacher1 | CHEM   | editingteacher |
+      | student1 | CHEM   | student        |
+      | student2 | CHEM   | student        |
+    And the following "groups" exist:
+      | name      | course | idnumber |
+      | Period 1  | CHEM   | p1       |
+      | Period 2  | CHEM   | p2       |
+      | Chem A    | CHEM   | ca       |
+      | Chem B    | CHEM   | cb       |
+    And the following "groupings" exist:
+      | name     | course | idnumber |
+      | Periods  | CHEM   | periods  |
+      | Sections | CHEM   | sections |
+    And the following "grouping groups" exist:
+      | grouping | group |
+      | periods  | p1    |
+      | periods  | p2    |
+      | sections | ca    |
+      | sections | cb    |
+    And the following "activities" exist:
+      | activity    | course | name        | groupings         | completion | completionsignup |
+      | groupsignup | CHEM   | Class signup | Periods, Sections | 2          | 1                |
+
+  @javascript
+  Scenario: A student answers both questions and lands in both groups
+    Given I am on the "Class signup" "groupsignup activity" page logged in as "student1"
+    And I should see "Answer each question"
+    When I set the following fields to these values:
+      | Periods  | Period 2 |
+      | Sections | Chem B   |
+    And I press "Save"
+    Then I should see "Your answers have been saved."
+    And I should see "You are signed up as: Period 2, Chem B"
+    And I am on "Chemistry" course homepage
+    And the "Answer every question" completion condition of "Class signup" is displayed as "done"
+
+  Scenario: The teacher sees counts and who has not signed up
+    Given the following "group members" exist:
+      | user     | group |
+      | student1 | p1    |
+      | student1 | ca    |
+    When I am on the "Class signup" "groupsignup activity" page logged in as "teacher1"
+    Then I should see "2 students in this course."
+    And I should see "Not signed up yet (1)"
+    And I should see "Sue Student"
+    And I should not see "Sam Student" in the "region-main" "region"
