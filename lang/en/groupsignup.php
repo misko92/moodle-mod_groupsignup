@@ -26,11 +26,17 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['allowchange'] = 'Students can change their answers';
 $string['allowchange_help'] = 'If enabled, students can come back and change their answers at any time. If disabled, their first complete answers are final; a teacher can still move them on the Groups page.';
+$string['clearanswers'] = 'Clear answers';
+$string['clearconfirm'] = 'Yes, take every student out of these groups so they sign up again';
+$string['cleared'] = 'Answers cleared ({$a} group memberships removed). Students will be asked to sign up again.';
+$string['clearinfo'] = 'Use this at the start of a new term. The {$a} students in this course are taken out of every group of the ticked questions and must sign up again. Groups themselves are kept.';
+$string['clearnone'] = 'Tick at least one question to clear.';
 $string['completionsignup'] = 'Student must answer every question';
 $string['completionsignup_desc'] = 'Answer every question';
 $string['groupingids'] = 'Questions (groupings)';
 $string['groupingids_help'] = 'Each grouping you choose becomes one required question. The answers are the groups in that grouping. A student who answers is put into the chosen group and taken out of the grouping\'s other groups. Questions appear in the order chosen here.';
 $string['groupsignup:addinstance'] = 'Add a new group sign-up';
+$string['groupsignup:reset'] = 'Clear everyone\'s group sign-up answers';
 $string['groupsignup:signup'] = 'Sign up for groups';
 $string['groupsignup:view'] = 'View group sign-up';
 $string['groupsignup:viewreport'] = 'View the group sign-up overview';

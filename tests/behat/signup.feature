@@ -61,3 +61,21 @@ Feature: Students sign up for one group per grouping in a single form
     And I should see "Not signed up yet (1)"
     And I should see "Sue Student"
     And I should not see "Sam Student" in the "region-main" "region"
+
+  @javascript
+  Scenario: The teacher clears answers so students sign up again
+    Given the following "group members" exist:
+      | user     | group |
+      | student1 | p1    |
+      | student1 | ca    |
+    And I am on the "Class signup" "groupsignup activity" page logged in as "teacher1"
+    When I press "Clear answers"
+    And I set the field "Sections: Chem A, Chem B" to "0"
+    And I set the field "Yes, take every student out of these groups so they sign up again" to "1"
+    And I press "Clear answers"
+    Then I should see "Answers cleared (1 group memberships removed)"
+    And I should see "Not signed up yet (2)"
+    And I log out
+    And I am on the "Class signup" "groupsignup activity" page logged in as "student1"
+    And I should see "Answer each question"
+    And the field "Sections" matches value "Chem A"

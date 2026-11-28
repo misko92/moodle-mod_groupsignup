@@ -106,6 +106,13 @@ if ($sets && has_capability('mod/groupsignup:viewreport', $context)) {
         true
     );
     echo $OUTPUT->heading(get_string('overview', 'groupsignup'), 3);
+    if (has_capability('mod/groupsignup:reset', $context)) {
+        echo html_writer::div($OUTPUT->single_button(
+            new moodle_url('/mod/groupsignup/clear.php', ['id' => $cm->id]),
+            get_string('clearanswers', 'groupsignup'),
+            'get'
+        ), 'mb-3');
+    }
     echo html_writer::tag('p', get_string('overviewinfo', 'groupsignup', count($students)));
     $missing = [];
     foreach ($sets as $gid => $set) {

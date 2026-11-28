@@ -26,11 +26,17 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['allowchange'] = 'Los estudiantes pueden cambiar sus respuestas';
 $string['allowchange_help'] = 'Si está activado, los estudiantes pueden volver y cambiar sus respuestas en cualquier momento. Si está desactivado, sus primeras respuestas completas son definitivas; un profesor todavía puede cambiarlos de grupo en la página Grupos.';
+$string['clearanswers'] = 'Borrar respuestas';
+$string['clearconfirm'] = 'Sí, quitar a todos los estudiantes de estos grupos para que se inscriban de nuevo';
+$string['cleared'] = 'Respuestas borradas ({$a} membresías de grupo eliminadas). Se pedirá a los estudiantes que se inscriban de nuevo.';
+$string['clearinfo'] = 'Usa esto al inicio de un nuevo periodo. Los {$a} estudiantes de este curso se quitan de todos los grupos de las preguntas marcadas y deben inscribirse de nuevo. Los grupos se conservan.';
+$string['clearnone'] = 'Marca al menos una pregunta para borrar.';
 $string['completionsignup'] = 'El estudiante debe responder todas las preguntas';
 $string['completionsignup_desc'] = 'Responder todas las preguntas';
 $string['groupingids'] = 'Preguntas (agrupamientos)';
 $string['groupingids_help'] = 'Cada agrupamiento que elijas se convierte en una pregunta obligatoria. Las respuestas son los grupos de ese agrupamiento. Un estudiante que responde se agrega al grupo elegido y se quita de los demás grupos del agrupamiento. Las preguntas aparecen en el orden elegido aquí.';
 $string['groupsignup:addinstance'] = 'Agregar una nueva inscripción a grupos';
+$string['groupsignup:reset'] = 'Borrar las respuestas de inscripción a grupos de todos';
 $string['groupsignup:signup'] = 'Inscribirse en grupos';
 $string['groupsignup:view'] = 'Ver la inscripción a grupos';
 $string['groupsignup:viewreport'] = 'Ver el resumen de la inscripción a grupos';

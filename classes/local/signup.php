@@ -123,6 +123,34 @@ class signup {
     }
 
     /**
+     * Clear answers: take the given users out of every group of the chosen questions.
+     *
+     * Used at the start of a new term so everyone signs up again. Groups outside the activity's
+     * groupings are not touched.
+     *
+     * @param int[] $groupingids questions to clear (ids not belonging to this activity are ignored)
+     * @param int[] $userids users to clear
+     * @return int number of memberships removed
+     */
+    public function clear(array $groupingids, array $userids): int {
+        global $CFG;
+        require_once($CFG->dirroot . '/group/lib.php');
+        $removed = 0;
+        $sets = array_intersect_key($this->sets(), array_flip(array_map('intval', $groupingids)));
+        foreach ($sets as $set) {
+            foreach (array_keys($set->groups) as $groupid) {
+                foreach ($userids as $userid) {
+                    if (groups_is_member($groupid, $userid)) {
+                        groups_remove_member($groupid, $userid);
+                        $removed++;
+                    }
+                }
+            }
+        }
+        return $removed;
+    }
+
+    /**
      * Save answers: join the chosen group of each grouping and leave the grouping's other groups.
      *
      * @param int $userid

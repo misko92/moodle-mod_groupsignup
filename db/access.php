@@ -52,6 +52,15 @@ $capabilities = [
             'student' => CAP_ALLOW,
         ],
     ],
+    'mod/groupsignup:reset' => [
+        'riskbitmask' => RISK_DATALOSS,
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
     'mod/groupsignup:viewreport' => [
         'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',

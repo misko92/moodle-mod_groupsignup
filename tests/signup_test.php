@@ -124,6 +124,33 @@ final class signup_test extends \advanced_testcase {
         $this->fail('expected exception');
     }
 
+    public function test_clear_only_touches_chosen_questions(): void {
+        $instance = $this->make(['completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionsignup' => 1]);
+        $s = new signup($instance);
+        $a = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $b = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        foreach ([$a, $b] as $u) {
+            $s->save($u->id, [$this->gg['Teachers'] => $this->g['Smith'], $this->gg['Sections'] => $this->g['Chem A']]);
+            groups_add_member($this->g['Loose'], $u->id);
+        }
+
+        // Clear teachers only, for both students: sections and the loose group stay.
+        $this->assertSame(2, $s->clear([$this->gg['Teachers']], [$a->id, $b->id]));
+        foreach ([$a, $b] as $u) {
+            $this->assertFalse(groups_is_member($this->g['Smith'], $u->id));
+            $this->assertTrue(groups_is_member($this->g['Chem A'], $u->id));
+            $this->assertTrue(groups_is_member($this->g['Loose'], $u->id));
+            $this->assertFalse($s->is_complete($u->id));
+        }
+        $cm = get_fast_modinfo($this->course)->get_cm($instance->cmid);
+        $completion = new \completion_info($this->course);
+        $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $a->id)->completionstate);
+
+        // A grouping that is not one of the activity's questions is ignored.
+        $other = (int)$this->getDataGenerator()->create_grouping(['courseid' => $this->course->id])->id;
+        $this->assertSame(0, $s->clear([$other], [$a->id]));
+    }
+
     public function test_completion_follows_membership(): void {
         $instance = $this->make(['completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionsignup' => 1]);
         $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
