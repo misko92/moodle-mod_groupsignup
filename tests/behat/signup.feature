@@ -48,6 +48,8 @@ Feature: Students sign up for one group per grouping in a single form
     And I press "Save"
     Then I should see "Your answers have been saved."
     And I should see "You are signed up as: Period 2, Chem B"
+    And I should see "Class signup" in the "region-main" "region"
+    And I should not see "Answer each question"
     And I am on "Chemistry" course homepage
     And the "Answer every question" completion condition of "Class signup" is displayed as "done"
 

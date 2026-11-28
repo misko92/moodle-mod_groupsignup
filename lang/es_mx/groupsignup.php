@@ -59,5 +59,5 @@ $string['pluginname'] = 'Inscripción a grupos';
 $string['privacy:metadata'] = 'La inscripción a grupos no guarda datos personales por sí misma. Las respuestas se guardan como membresías normales de grupos del curso.';
 $string['questions'] = 'Preguntas';
 $string['save'] = 'Guardar';
-$string['saved'] = 'Tus respuestas se guardaron.';
+$string['savedsignup'] = 'Tus respuestas se guardaron. Estás inscrito como: {$a}';
 $string['yoursignup'] = 'Estás inscrito como: {$a}';

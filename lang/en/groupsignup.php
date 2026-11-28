@@ -59,5 +59,5 @@ $string['pluginname'] = 'Group sign-up';
 $string['privacy:metadata'] = 'Group sign-up stores no personal data itself. Answers are saved as ordinary course group memberships.';
 $string['questions'] = 'Questions';
 $string['save'] = 'Save';
-$string['saved'] = 'Your answers have been saved.';
+$string['savedsignup'] = 'Your answers have been saved. You are signed up as: {$a}';
 $string['yoursignup'] = 'You are signed up as: {$a}';
