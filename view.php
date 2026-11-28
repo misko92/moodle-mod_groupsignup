@@ -64,12 +64,12 @@ if ($cansignup && $sets) {
         if ($completion->is_enabled($cm) == COMPLETION_TRACKING_AUTOMATIC) {
             $completion->update_state($cm, COMPLETION_UNKNOWN, $USER->id);
         }
-        // Back to the course page, next to this activity, with the answers in the confirmation.
+        // Back to the top of the course page (where the confirmation with the answers shows).
         $answers = [];
         foreach ($sets as $gid => $set) {
             $answers[] = $set->groups[$choices[$gid]];
         }
-        $courseurl = new moodle_url('/course/view.php', ['id' => $course->id], 'module-' . $cm->id);
+        $courseurl = new moodle_url('/course/view.php', ['id' => $course->id]);
         redirect(
             $courseurl,
             get_string('savedsignup', 'groupsignup', implode(', ', $answers)),
