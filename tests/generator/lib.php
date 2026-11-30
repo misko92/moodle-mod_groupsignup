@@ -35,7 +35,8 @@ class mod_groupsignup_generator extends testing_module_generator {
             $record->groupingids = implode(',', $ids);
             unset($record->groupings);
         }
-        $defaults = ['groupingids' => '', 'allowchange' => 1, 'maxpergroup' => 0, 'completionsignup' => 0];
+        $defaults = ['groupingids' => '', 'allowchange' => 1, 'maxpergroup' => 0, 'minchoices' => 1, 'maxchoices' => 1,
+            'showmembers' => 0, 'sortby' => 0, 'timeopen' => 0, 'timeclose' => 0, 'completionsignup' => 0];
         foreach ($defaults as $k => $v) {
             if (!isset($record->$k)) {
                 $record->$k = $v;

@@ -50,5 +50,37 @@ function xmldb_groupsignup_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026113000, 'groupsignup');
     }
 
+    if ($oldversion < 2026113001) {
+        // Several groups per question, who-is-in-each-group display, answer order, open/close dates.
+        $table = new xmldb_table('groupsignup');
+        $fields = [
+            new xmldb_field('minchoices', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '1', 'maxpergroup'),
+            new xmldb_field('maxchoices', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '1', 'minchoices'),
+            new xmldb_field('showmembers', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'maxchoices'),
+            new xmldb_field('sortby', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'showmembers'),
+            new xmldb_field('timeopen', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'sortby'),
+            new xmldb_field('timeclose', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timeopen'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        // Per-group limits.
+        $table = new xmldb_table('groupsignup_limit');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('groupsignupid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('groupid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('maxmembers', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('groupsignupid', XMLDB_KEY_FOREIGN, ['groupsignupid'], 'groupsignup', ['id']);
+        $table->add_key('groupid', XMLDB_KEY_FOREIGN, ['groupid'], 'groups', ['id']);
+        $table->add_index('groupsignupid-groupid', XMLDB_INDEX_UNIQUE, ['groupsignupid', 'groupid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        upgrade_mod_savepoint(true, 2026113001, 'groupsignup');
+    }
+
     return true;
 }

@@ -28,7 +28,10 @@
 class restore_groupsignup_activity_structure_step extends restore_activity_structure_step {
     #[\Override]
     protected function define_structure() {
-        return $this->prepare_activity_structure([new restore_path_element('groupsignup', '/activity/groupsignup')]);
+        return $this->prepare_activity_structure([
+            new restore_path_element('groupsignup', '/activity/groupsignup'),
+            new restore_path_element('groupsignup_limit', '/activity/groupsignup/limits/limit'),
+        ]);
     }
 
     /**
@@ -44,6 +47,18 @@ class restore_groupsignup_activity_structure_step extends restore_activity_struc
         // Grouping ids are mapped once the groupings have been restored (after_restore).
         $newid = $DB->insert_record('groupsignup', $data);
         $this->apply_activity_instance($newid);
+    }
+
+    /**
+     * Restore a per-group limit. The group id is mapped in after_restore, once the groups exist.
+     *
+     * @param array $data
+     */
+    protected function process_groupsignup_limit($data) {
+        global $DB;
+        $data = (object)$data;
+        $data->groupsignupid = $this->get_new_parentid('groupsignup');
+        $DB->insert_record('groupsignup_limit', $data);
     }
 
     #[\Override]
@@ -70,5 +85,13 @@ class restore_groupsignup_activity_structure_step extends restore_activity_struc
             }
         }
         $DB->set_field('groupsignup', 'groupingids', implode(',', $new), ['id' => $id]);
+        foreach ($DB->get_records('groupsignup_limit', ['groupsignupid' => $id]) as $limit) {
+            $mapped = $this->get_mappingid('group', $limit->groupid);
+            if ($mapped) {
+                $DB->set_field('groupsignup_limit', 'groupid', $mapped, ['id' => $limit->id]);
+            } else if (!$DB->record_exists('groups', ['id' => $limit->groupid, 'courseid' => $rec->course])) {
+                $DB->delete_records('groupsignup_limit', ['id' => $limit->id]);
+            }
+        }
     }
 }

@@ -19,11 +19,11 @@ namespace mod_groupsignup\local;
 use stdClass;
 
 /**
- * Sign-up logic: one question per grouping, the answer is a group of that grouping.
+ * Sign-up logic: one question per grouping, the answers are groups of that grouping.
  *
- * A student counts as signed up when they are a member of at least one group of every configured
- * grouping. Saving an answer puts the student in the chosen group and takes them out of the other
- * groups of the same grouping, so each grouping ends up with exactly one group per student.
+ * A student counts as signed up when they are a member of at least minchoices groups of every
+ * configured grouping. Saving answers puts the student in the chosen groups and takes them out of
+ * the other groups of the same grouping.
  *
  * @package    mod_groupsignup
  * @copyright  2026 misko92
@@ -38,6 +38,9 @@ class signup {
 
     /** @var int[]|null cached ids of the course's active students (users who can sign up) */
     protected ?array $studentids = null;
+
+    /** @var int[]|null cached per-group limits: group id => most students */
+    protected ?array $grouplimits = null;
 
     /**
      * Constructor.
@@ -60,9 +63,27 @@ class signup {
     }
 
     /**
+     * Fewest groups a student must choose per question.
+     *
+     * @return int
+     */
+    public function min_choices(): int {
+        return max(1, (int)($this->instance->minchoices ?? 1));
+    }
+
+    /**
+     * Most groups a student may choose per question (1 = a single answer).
+     *
+     * @return int
+     */
+    public function max_choices(): int {
+        return max($this->min_choices(), (int)($this->instance->maxchoices ?? 1));
+    }
+
+    /**
      * The questions: one per grouping that still exists and has groups.
      *
-     * @return stdClass[] keyed by grouping id: ->id, ->name, ->groups (group id => name, sorted by name)
+     * @return stdClass[] keyed by grouping id: ->id, ->name, ->groups (group id => name, in the chosen order)
      */
     public function sets(): array {
         if ($this->sets !== null) {
@@ -70,6 +91,7 @@ class signup {
         }
         $this->sets = [];
         $courseid = (int)$this->instance->course;
+        $context = \context_course::instance($courseid);
         foreach (self::grouping_ids($this->instance) as $gid) {
             $grouping = groups_get_grouping($gid, 'id, courseid, name');
             if (!$grouping || (int)$grouping->courseid !== $courseid) {
@@ -77,15 +99,19 @@ class signup {
             }
             $groups = [];
             foreach (groups_get_all_groups($courseid, 0, $gid, 'g.id, g.name') as $g) {
-                $groups[(int)$g->id] = format_string($g->name, true, ['context' => \context_course::instance($courseid)]);
+                $groups[(int)$g->id] = format_string($g->name, true, ['context' => $context]);
             }
             if (!$groups) {
                 continue;
             }
-            \core_collator::asort($groups, \core_collator::SORT_NATURAL);
+            if (empty($this->instance->sortby)) {
+                \core_collator::asort($groups, \core_collator::SORT_NATURAL);
+            } else {
+                ksort($groups);
+            }
             $this->sets[$gid] = (object)[
                 'id' => $gid,
-                'name' => format_string($grouping->name, true, ['context' => \context_course::instance($courseid)]),
+                'name' => format_string($grouping->name, true, ['context' => $context]),
                 'groups' => $groups,
             ];
         }
@@ -93,21 +119,19 @@ class signup {
     }
 
     /**
-     * The user's current answer per grouping.
+     * The user's current answers per grouping.
      *
      * @param int $userid
-     * @return int[] grouping id => group id (0 when the user is in none of its groups;
-     *               the first by name when in several)
+     * @return int[][] grouping id => group ids the user is in (in answer order, may be empty)
      */
-    public function current(int $userid): array {
+    public function current_all(int $userid): array {
         $mine = groups_get_user_groups((int)$this->instance->course, $userid);
         $out = [];
         foreach ($this->sets() as $gid => $set) {
-            $out[$gid] = 0;
+            $out[$gid] = [];
             foreach (array_keys($set->groups) as $groupid) {
                 if (in_array($groupid, $mine[$gid] ?? [])) {
-                    $out[$gid] = $groupid;
-                    break;
+                    $out[$gid][] = $groupid;
                 }
             }
         }
@@ -115,23 +139,113 @@ class signup {
     }
 
     /**
-     * Whether the user has an answer for every question.
+     * The user's current answer per grouping (the first one when there are several).
+     *
+     * @param int $userid
+     * @return int[] grouping id => group id (0 when the user is in none of its groups)
+     */
+    public function current(int $userid): array {
+        return array_map(fn($ids) => $ids[0] ?? 0, $this->current_all($userid));
+    }
+
+    /**
+     * Whether the user has enough answers for every question.
      *
      * @param int $userid
      * @return bool false when the activity has no usable groupings
      */
     public function is_complete(int $userid): bool {
-        $current = $this->current($userid);
-        return $current && !in_array(0, $current, true);
+        $current = $this->current_all($userid);
+        if (!$current) {
+            return false;
+        }
+        foreach ($current as $ids) {
+            if (count($ids) < $this->min_choices()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
-     * Most students per group, 0 = no limit.
+     * Whether students can sign up at the given time.
+     *
+     * @param int|null $now defaults to time()
+     * @return string 'open', 'notyetopen' or 'closed'
+     */
+    public function state(?int $now = null): string {
+        $now = $now ?? time();
+        if (!empty($this->instance->timeopen) && $now < (int)$this->instance->timeopen) {
+            return 'notyetopen';
+        }
+        if (!empty($this->instance->timeclose) && $now >= (int)$this->instance->timeclose) {
+            return 'closed';
+        }
+        return 'open';
+    }
+
+    /**
+     * Most students in a group: the group's own limit, else the activity's, 0 = no limit.
+     *
+     * @param int $groupid
+     * @return int
+     */
+    public function limit_for(int $groupid): int {
+        global $DB;
+        if ($this->grouplimits === null) {
+            $this->grouplimits = [];
+            if (!empty($this->instance->id)) {
+                $this->grouplimits = array_map('intval', $DB->get_records_menu(
+                    'groupsignup_limit',
+                    ['groupsignupid' => $this->instance->id],
+                    '',
+                    'groupid, maxmembers'
+                ));
+            }
+        }
+        return $this->grouplimits[$groupid] ?? $this->limit();
+    }
+
+    /**
+     * The activity's "Most students per group", 0 = no limit.
      *
      * @return int
      */
     public function limit(): int {
         return max(0, (int)($this->instance->maxpergroup ?? 0));
+    }
+
+    /**
+     * Whether any group of the activity has a limit.
+     *
+     * @return bool
+     */
+    public function has_limits(): bool {
+        foreach ($this->sets() as $set) {
+            foreach (array_keys($set->groups) as $groupid) {
+                if ($this->limit_for($groupid)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Ids of the active students in a group. Teachers in a group are not included.
+     *
+     * @param int $groupid
+     * @return int[]
+     */
+    public function student_ids(int $groupid): array {
+        if ($this->studentids === null) {
+            $context = \context_course::instance((int)$this->instance->course);
+            $this->studentids = array_map('intval', array_keys(
+                get_enrolled_users($context, 'mod/groupsignup:signup', 0, 'u.id', null, 0, 0, true)
+            ));
+        }
+        $members = array_map('intval', array_keys(groups_get_members($groupid, 'u.id')));
+        return array_values(array_intersect($members, $this->studentids));
     }
 
     /**
@@ -141,14 +255,7 @@ class signup {
      * @return int
      */
     public function count(int $groupid): int {
-        if ($this->studentids === null) {
-            $context = \context_course::instance((int)$this->instance->course);
-            $this->studentids = array_map('intval', array_keys(
-                get_enrolled_users($context, 'mod/groupsignup:signup', 0, 'u.id', null, 0, 0, true)
-            ));
-        }
-        $members = array_map('intval', array_keys(groups_get_members($groupid, 'u.id')));
-        return count(array_intersect($members, $this->studentids));
+        return count($this->student_ids($groupid));
     }
 
     /**
@@ -156,10 +263,10 @@ class signup {
      *
      * @param int $groupid
      * @param int $userid a user already in the group keeps their place
-     * @return int|null null when there is no limit
+     * @return int|null null when the group has no limit
      */
     public function places_left(int $groupid, int $userid): ?int {
-        $limit = $this->limit();
+        $limit = $this->limit_for($groupid);
         if (!$limit) {
             return null;
         }
@@ -170,7 +277,7 @@ class signup {
     }
 
     /**
-     * The answers as the user sees them: the group name plus "(full)" or "(n places left)" when there is a limit.
+     * The answers as the user sees them: the group name plus "(full)" or "(n left)" when the group has a limit.
      *
      * @param int $userid
      * @return array grouping id => ['labels' => group id => label, 'full' => group ids the user cannot pick]
@@ -225,35 +332,44 @@ class signup {
     }
 
     /**
-     * Save answers: join the chosen group of each grouping and leave the grouping's other groups.
+     * Save answers: join the chosen groups of each grouping and leave the grouping's other groups.
      *
      * @param int $userid
-     * @param int[] $choices grouping id => group id; every question must be answered
+     * @param array $choices grouping id => group id, or grouping id => group ids when several are allowed;
+     *                       every question must be answered with min_choices()..max_choices() groups
      * @return int number of membership changes made
-     * @throws \moodle_exception when an answer is missing or not a group of that grouping
+     * @throws \moodle_exception when an answer is missing, not a group of that grouping, the wrong number
+     *                           of groups, or a group that is full
      */
     public function save(int $userid, array $choices): int {
         global $CFG;
         require_once($CFG->dirroot . '/group/lib.php');
-        $changes = 0;
         $sets = $this->sets();
+        $chosen = [];
         foreach ($sets as $gid => $set) {
-            $chosen = (int)($choices[$gid] ?? 0);
-            if (!isset($set->groups[$chosen])) {
+            $ids = array_values(array_unique(array_filter(array_map('intval', (array)($choices[$gid] ?? [])))));
+            if (!$ids || count($ids) < $this->min_choices() || count($ids) > $this->max_choices()) {
                 throw new \moodle_exception('invalidchoice', 'mod_groupsignup');
             }
-            if ($this->places_left($chosen, $userid) === 0) {
-                throw new \moodle_exception('groupfull', 'mod_groupsignup', '', $set->groups[$chosen]);
+            foreach ($ids as $groupid) {
+                if (!isset($set->groups[$groupid])) {
+                    throw new \moodle_exception('invalidchoice', 'mod_groupsignup');
+                }
+                if ($this->places_left($groupid, $userid) === 0) {
+                    throw new \moodle_exception('groupfull', 'mod_groupsignup', '', $set->groups[$groupid]);
+                }
             }
+            $chosen[$gid] = $ids;
         }
+        $changes = 0;
         foreach ($sets as $gid => $set) {
-            $chosen = (int)$choices[$gid];
             foreach (array_keys($set->groups) as $groupid) {
                 $member = groups_is_member($groupid, $userid);
-                if ($groupid === $chosen && !$member) {
+                $wanted = in_array($groupid, $chosen[$gid], true);
+                if ($wanted && !$member) {
                     groups_add_member($groupid, $userid);
                     $changes++;
-                } else if ($groupid !== $chosen && $member) {
+                } else if (!$wanted && $member) {
                     groups_remove_member($groupid, $userid);
                     $changes++;
                 }

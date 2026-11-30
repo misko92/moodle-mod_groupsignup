@@ -23,15 +23,23 @@
  */
 
 /**
- * Structure step: the activity record. Answers are group memberships, backed up by core with the groups.
+ * Structure step: the activity record and its per-group limits. Answers are group memberships, backed up by
+ * core with the groups.
  */
 class backup_groupsignup_activity_structure_step extends backup_activity_structure_step {
     #[\Override]
     protected function define_structure() {
         $groupsignup = new backup_nested_element('groupsignup', ['id'], [
-            'name', 'intro', 'introformat', 'groupingids', 'allowchange', 'maxpergroup', 'completionsignup', 'timemodified',
+            'name', 'intro', 'introformat', 'groupingids', 'allowchange', 'maxpergroup', 'minchoices', 'maxchoices',
+            'showmembers', 'sortby', 'timeopen', 'timeclose', 'completionsignup', 'timemodified',
         ]);
+        $limits = new backup_nested_element('limits');
+        $limit = new backup_nested_element('limit', ['id'], ['groupid', 'maxmembers']);
+        $groupsignup->add_child($limits);
+        $limits->add_child($limit);
         $groupsignup->set_source_table('groupsignup', ['id' => backup::VAR_ACTIVITYID]);
+        $limit->set_source_table('groupsignup_limit', ['groupsignupid' => backup::VAR_PARENTID]);
+        $limit->annotate_ids('group', 'groupid');
         $groupsignup->annotate_files('mod_groupsignup', 'intro', null);
         return $this->prepare_activity_structure($groupsignup);
     }

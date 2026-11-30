@@ -27,7 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
 
 /**
- * Settings form: name, description, which groupings to ask about, whether answers can change.
+ * Settings form: questions (groupings), how many groups per question, limits, what students see, dates.
  */
 class mod_groupsignup_mod_form extends moodleform_mod {
     #[\Override]
@@ -65,13 +65,55 @@ class mod_groupsignup_mod_form extends moodleform_mod {
                 get_string('nogroupingsincourse', 'groupsignup')
             );
         }
+        $mform->addElement('select', 'sortby', get_string('sortby', 'groupsignup'), [
+            0 => get_string('sortbyname', 'groupsignup'),
+            1 => get_string('sortbycreated', 'groupsignup'),
+        ]);
         $mform->addElement('advcheckbox', 'allowchange', get_string('allowchange', 'groupsignup'));
         $mform->setDefault('allowchange', 1);
         $mform->addHelpButton('allowchange', 'allowchange', 'groupsignup');
+
+        // How many groups per question.
+        $counts = array_combine(range(1, 10), range(1, 10));
+        $mform->addElement('select', 'minchoices', get_string('minchoices', 'groupsignup'), $counts);
+        $mform->setDefault('minchoices', 1);
+        $mform->addElement('select', 'maxchoices', get_string('maxchoices', 'groupsignup'), $counts);
+        $mform->setDefault('maxchoices', 1);
+        $mform->addHelpButton('maxchoices', 'maxchoices', 'groupsignup');
+
+        $mform->addElement('header', 'limitshdr', get_string('limitshdr', 'groupsignup'));
         $mform->addElement('text', 'maxpergroup', get_string('maxpergroup', 'groupsignup'), ['size' => 4]);
         $mform->setType('maxpergroup', PARAM_INT);
         $mform->setDefault('maxpergroup', 0);
         $mform->addHelpButton('maxpergroup', 'maxpergroup', 'groupsignup');
+        $mform->addElement('select', 'showmembers', get_string('showmembers', 'groupsignup'), [
+            0 => get_string('showmembersno', 'groupsignup'),
+            1 => get_string('showmemberscount', 'groupsignup'),
+            2 => get_string('showmembersnames', 'groupsignup'),
+        ]);
+        $mform->addHelpButton('showmembers', 'showmembers', 'groupsignup');
+        // Own limits for single groups, listed per grouping. Empty = use "Most students per group".
+        $first = true;
+        foreach (groups_get_all_groupings($COURSE->id) as $grouping) {
+            $groups = groups_get_all_groups($COURSE->id, 0, $grouping->id, 'g.id, g.name');
+            if (!$groups) {
+                continue;
+            }
+            if ($first) {
+                $mform->addElement('static', 'grouplimitsinfo', '', get_string('grouplimitsinfo', 'groupsignup'));
+                $first = false;
+            }
+            $mform->addElement('static', 'groupinghdr' . $grouping->id, html_writer::tag('strong', format_string($grouping->name)));
+            foreach ($groups as $g) {
+                $mform->addElement('text', 'limit_' . $g->id, format_string($g->name), ['size' => 4]);
+                $mform->setType('limit_' . $g->id, PARAM_RAW_TRIMMED);
+            }
+        }
+
+        $mform->addElement('header', 'timinghdr', get_string('timinghdr', 'groupsignup'));
+        $mform->addElement('date_time_selector', 'timeopen', get_string('timeopen', 'groupsignup'), ['optional' => true]);
+        $mform->addElement('date_time_selector', 'timeclose', get_string('timeclose', 'groupsignup'), ['optional' => true]);
+        $mform->addHelpButton('timeclose', 'timeclose', 'groupsignup');
 
         $this->standard_coursemodule_elements();
         $this->add_action_buttons();
@@ -80,6 +122,12 @@ class mod_groupsignup_mod_form extends moodleform_mod {
     #[\Override]
     public function data_preprocessing(&$defaultvalues) {
         parent::data_preprocessing($defaultvalues);
+        global $DB;
+        if (!empty($defaultvalues['id'])) {
+            foreach ($DB->get_records('groupsignup_limit', ['groupsignupid' => $defaultvalues['id']]) as $l) {
+                $defaultvalues['limit_' . $l->groupid] = $l->maxmembers;
+            }
+        }
         if (isset($defaultvalues['groupingids']) && !is_array($defaultvalues['groupingids'])) {
             $defaultvalues['groupingids'] = array_filter(explode(',', (string)$defaultvalues['groupingids']));
         }
@@ -104,6 +152,17 @@ class mod_groupsignup_mod_form extends moodleform_mod {
         }
         if (isset($data['maxpergroup']) && (int)$data['maxpergroup'] < 0) {
             $errors['maxpergroup'] = get_string('maxpergroupinvalid', 'groupsignup');
+        }
+        foreach ($data as $key => $value) {
+            if (preg_match('/^limit_\d+$/', $key) && trim((string)$value) !== '' && !preg_match('/^\d+$/', trim((string)$value))) {
+                $errors[$key] = get_string('maxpergroupinvalid', 'groupsignup');
+            }
+        }
+        if ((int)($data['minchoices'] ?? 1) > (int)($data['maxchoices'] ?? 1)) {
+            $errors['maxchoices'] = get_string('maxchoicesinvalid', 'groupsignup');
+        }
+        if (!empty($data['timeopen']) && !empty($data['timeclose']) && $data['timeclose'] <= $data['timeopen']) {
+            $errors['timeclose'] = get_string('timecloseinvalid', 'groupsignup');
         }
         return $errors;
     }

@@ -49,18 +49,21 @@ $PAGE->activityheader->set_description(format_module_intro('groupsignup', $insta
 $signup = new signup($instance);
 $sets = $signup->sets();
 $cansignup = has_capability('mod/groupsignup:signup', $context, null, false);
+$state = $signup->state();
 $form = null;
 
-if ($cansignup && $sets) {
-    $current = $signup->current($USER->id);
+if ($cansignup && $sets && $state !== 'notyetopen') {
+    $currentall = $signup->current_all($USER->id);
     $complete = $signup->is_complete($USER->id);
-    $locked = $complete && empty($instance->allowchange);
+    $locked = ($complete && empty($instance->allowchange)) || $state === 'closed';
     $form = new signup_form($url, [
         'sets' => $sets,
-        'current' => $current,
+        'current' => $currentall,
         'locked' => $locked,
         'cmid' => $cm->id,
         'options' => $signup->options($USER->id),
+        'min' => $signup->min_choices(),
+        'max' => $signup->max_choices(),
     ]);
     if (!$locked && ($choices = $form->get_choices())) {
         require_sesskey();
@@ -81,7 +84,9 @@ if ($cansignup && $sets) {
         // Back to the top of the course page (where the confirmation with the answers shows).
         $answers = [];
         foreach ($sets as $gid => $set) {
-            $answers[] = $set->groups[$choices[$gid]];
+            foreach ($choices[$gid] as $groupid) {
+                $answers[] = $set->groups[$groupid];
+            }
         }
         $courseurl = new moodle_url('/course/view.php', ['id' => $course->id]);
         redirect(
@@ -95,27 +100,76 @@ if ($cansignup && $sets) {
 
 echo $OUTPUT->header();
 
+// Dates.
+$dates = [];
+if (!empty($instance->timeopen)) {
+    $dates[] = get_string('opensat', 'groupsignup', userdate($instance->timeopen));
+}
+if (!empty($instance->timeclose)) {
+    $dates[] = get_string($state === 'closed' ? 'closedat' : 'closesat', 'groupsignup', userdate($instance->timeclose));
+}
+if ($dates) {
+    echo html_writer::tag('p', implode(html_writer::empty_tag('br'), $dates));
+}
+
 if (!$sets) {
     echo $OUTPUT->notification(get_string('nosets', 'groupsignup'), \core\output\notification::NOTIFY_WARNING);
+} else if ($cansignup && $state === 'notyetopen') {
+    echo $OUTPUT->notification(
+        get_string('notyetopen', 'groupsignup', userdate($instance->timeopen)),
+        \core\output\notification::NOTIFY_INFO,
+        false
+    );
 } else if ($form) {
-    $current = $signup->current($USER->id);
+    $currentall = $signup->current_all($USER->id);
     if ($signup->is_complete($USER->id)) {
         $parts = [];
         foreach ($sets as $gid => $set) {
-            $parts[] = $set->groups[$current[$gid]];
+            foreach ($currentall[$gid] as $groupid) {
+                $parts[] = $set->groups[$groupid];
+            }
         }
         echo $OUTPUT->notification(
             get_string('yoursignup', 'groupsignup', implode(', ', $parts)),
             \core\output\notification::NOTIFY_INFO,
             false
         );
-        if (empty($instance->allowchange)) {
+        if ($state === 'closed') {
+            echo html_writer::tag('p', get_string('closedinfo', 'groupsignup'));
+        } else if (empty($instance->allowchange)) {
             echo html_writer::tag('p', get_string('lockedinfo', 'groupsignup'));
         }
+    } else if ($state === 'closed') {
+        echo $OUTPUT->notification(get_string('closednotsignedup', 'groupsignup'), \core\output\notification::NOTIFY_WARNING);
     } else {
         echo html_writer::tag('p', get_string('instructions', 'groupsignup'));
     }
     $form->display();
+}
+
+// Who is in each group, for students, when the teacher chose to show it.
+if ($sets && $cansignup && !empty($instance->showmembers)) {
+    echo $OUTPUT->heading(get_string('whosin', 'groupsignup'), 3);
+    $namefields = 'id, ' . implode(', ', \core_user\fields::get_name_fields());
+    foreach ($sets as $gid => $set) {
+        $table = new html_table();
+        $table->head = [$set->name, get_string('students')];
+        $table->attributes['class'] = 'generaltable w-auto';
+        foreach ($set->groups as $groupid => $groupname) {
+            $ids = $signup->student_ids($groupid);
+            $limit = $signup->limit_for($groupid);
+            $count = $limit ? get_string('countoflimit', 'groupsignup', ['count' => count($ids), 'limit' => $limit])
+                : count($ids);
+            if ((int)$instance->showmembers === 2 && $ids) {
+                $users = $DB->get_records_list('user', 'id', $ids, 'lastname, firstname', $namefields);
+                $who = $count . ': ' . implode(', ', array_map(fn($u) => fullname($u), $users));
+            } else {
+                $who = $count;
+            }
+            $table->data[] = [$groupname, $who];
+        }
+        echo html_writer::table($table);
+    }
 }
 
 if ($sets && has_capability('mod/groupsignup:viewreport', $context)) {
@@ -142,15 +196,17 @@ if ($sets && has_capability('mod/groupsignup:viewreport', $context)) {
     $missing = [];
     foreach ($sets as $gid => $set) {
         $table = new html_table();
-        $limit = $signup->limit();
-        $table->head = [$set->name, $limit ? get_string('studentsoflimit', 'groupsignup', $limit) : get_string('students')];
+        $table->head = [$set->name, get_string('students')];
         $table->attributes['class'] = 'generaltable w-auto';
         $answered = [];
         foreach ($set->groups as $groupid => $groupname) {
             $members = array_intersect_key($students, groups_get_members($groupid, 'u.id'));
             $answered += $members;
             $link = html_writer::link(new moodle_url('/group/members.php', ['group' => $groupid]), $groupname);
-            $table->data[] = [$link, count($members)];
+            $limit = $signup->limit_for($groupid);
+            $count = $limit ? get_string('countoflimit', 'groupsignup', ['count' => count($members), 'limit' => $limit])
+                : count($members);
+            $table->data[] = [$link, $count];
         }
         $table->data[] = [html_writer::tag('em', get_string('notanswered', 'groupsignup')),
             count($students) - count($answered)];

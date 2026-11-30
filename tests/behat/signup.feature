@@ -81,3 +81,28 @@ Feature: Students sign up for one group per grouping in a single form
     And I am on the "Class signup" "groupsignup activity" page logged in as "student1"
     And I should see "Answer each question"
     And the field "Sections" matches value "Chem A"
+
+  Scenario: Students choose several groups and see who is in each group
+    Given the following "activities" exist:
+      | activity    | course | name  | groupings | maxchoices | showmembers |
+      | groupsignup | CHEM   | Clubs | Sections  | 2          | 2           |
+    And the following "group members" exist:
+      | user     | group |
+      | student2 | ca    |
+    When I am on the "Clubs" "groupsignup activity" page logged in as "student1"
+    Then I should see "Choose 1 to 2."
+    And I should see "Who's in each group"
+    And I should see "Sue Student"
+    And I set the following fields to these values:
+      | Chem A | 1 |
+      | Chem B | 1 |
+    And I press "Save"
+    And I should see "You are signed up as: Chem A, Chem B"
+
+  Scenario: After the closing date students cannot sign up
+    Given the following "activities" exist:
+      | activity    | course | name       | groupings | timeclose     |
+      | groupsignup | CHEM   | Late signup | Sections  | ##yesterday## |
+    When I am on the "Late signup" "groupsignup activity" page logged in as "student1"
+    Then I should see "Sign-up is closed and you have not signed up."
+    And "Save" "button" should not exist

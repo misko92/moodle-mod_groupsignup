@@ -20,10 +20,14 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->libdir . '/formslib.php');
 
+use html_writer;
+
 /**
- * The student's form: one required dropdown per grouping.
+ * The student's form: one required question per grouping, a dropdown or (when several answers are
+ * allowed) checkboxes.
  *
- * Custom data: 'sets' (from signup::sets()), 'current' (grouping id => group id), 'locked' (bool),
+ * Custom data: 'sets' (from signup::sets()), 'current' (grouping id => group ids), 'locked' (bool),
+ * 'min' and 'max' (answers per question),
  * 'options' (from signup::options(): labels with places left, and the full groups, which are shown but disabled).
  *
  * @package    mod_groupsignup
@@ -37,22 +41,45 @@ class signup_form extends \moodleform {
         $sets = $this->_customdata['sets'];
         $current = $this->_customdata['current'];
         $options = $this->_customdata['options'] ?? [];
+        $max = (int)($this->_customdata['max'] ?? 1);
+        $min = (int)($this->_customdata['min'] ?? 1);
+        $locked = !empty($this->_customdata['locked']);
+        $names = [];
         foreach ($sets as $gid => $set) {
             $name = 'g' . $gid;
+            $names[] = $name;
             $labels = $options[$gid]['labels'] ?? $set->groups;
             $full = $options[$gid]['full'] ?? [];
-            $select = $mform->addElement('select', $name, $set->name, ['' => get_string('choosedots')]);
-            foreach ($labels as $groupid => $label) {
-                $select->addOption($label, $groupid, in_array($groupid, $full) ? ['disabled' => 'disabled'] : null);
-            }
-            $mform->setType($name, PARAM_INT);
-            $mform->addRule($name, get_string('required'), 'required', null, 'client');
-            if (!empty($current[$gid])) {
-                $mform->setDefault($name, $current[$gid]);
+            $mine = (array)($current[$gid] ?? []);
+            if ($max > 1) {
+                // Several answers: one checkbox per group.
+                $boxes = [];
+                foreach ($labels as $groupid => $label) {
+                    $attrs = in_array($groupid, $full) ? ['disabled' => 'disabled'] : [];
+                    $boxes[] = $mform->createElement('checkbox', $groupid, '', $label, $attrs);
+                }
+                $label = $set->name . html_writer::div(
+                    get_string($min == $max ? 'chooseexactly' : 'choosebetween', 'groupsignup', ['min' => $min, 'max' => $max]),
+                    'small text-muted'
+                );
+                $mform->addGroup($boxes, $name, $label, html_writer::empty_tag('br'), true);
+                foreach ($mine as $groupid) {
+                    $mform->setDefault($name . '[' . $groupid . ']', 1);
+                }
+            } else {
+                $select = $mform->addElement('select', $name, $set->name, ['' => get_string('choosedots')]);
+                foreach ($labels as $groupid => $label) {
+                    $select->addOption($label, $groupid, in_array($groupid, $full) ? ['disabled' => 'disabled'] : null);
+                }
+                $mform->setType($name, PARAM_INT);
+                $mform->addRule($name, get_string('required'), 'required', null, 'client');
+                if ($mine) {
+                    $mform->setDefault($name, reset($mine));
+                }
             }
         }
-        if (!empty($this->_customdata['locked'])) {
-            $mform->hardFreeze(array_map(fn($gid) => 'g' . $gid, array_keys($sets)));
+        if ($locked) {
+            $mform->hardFreeze($names);
         } else {
             $mform->addElement('hidden', 'id', $this->_customdata['cmid']);
             $mform->setType('id', PARAM_INT);
@@ -63,21 +90,53 @@ class signup_form extends \moodleform {
     #[\Override]
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
+        $max = (int)($this->_customdata['max'] ?? 1);
+        $min = (int)($this->_customdata['min'] ?? 1);
         foreach ($this->_customdata['sets'] as $gid => $set) {
-            $chosen = (int)($data['g' . $gid] ?? 0);
-            if (!$chosen || !isset($set->groups[$chosen])) {
+            $full = $this->_customdata['options'][$gid]['full'] ?? [];
+            $chosen = $this->chosen($data, $gid);
+            if (!$chosen) {
                 $errors['g' . $gid] = get_string('required');
-            } else if (in_array($chosen, $this->_customdata['options'][$gid]['full'] ?? [])) {
-                $errors['g' . $gid] = get_string('groupfull', 'groupsignup', $set->groups[$chosen]);
+                continue;
+            }
+            if ($max > 1 && (count($chosen) < $min || count($chosen) > $max)) {
+                $errors['g' . $gid] = get_string(
+                    $min == $max ? 'chooseexactly' : 'choosebetween',
+                    'groupsignup',
+                    ['min' => $min, 'max' => $max]
+                );
+                continue;
+            }
+            foreach ($chosen as $groupid) {
+                if (!isset($set->groups[$groupid])) {
+                    $errors['g' . $gid] = get_string('required');
+                } else if (in_array($groupid, $full)) {
+                    $errors['g' . $gid] = get_string('groupfull', 'groupsignup', $set->groups[$groupid]);
+                }
             }
         }
         return $errors;
     }
 
     /**
-     * Submitted answers as grouping id => group id.
+     * The group ids chosen for one question.
      *
-     * @return int[]|null
+     * @param array|\stdClass $data submitted data
+     * @param int $gid grouping id
+     * @return int[]
+     */
+    protected function chosen($data, int $gid): array {
+        $value = ((array)$data)['g' . $gid] ?? null;
+        if (is_array($value)) {
+            return array_map('intval', array_keys(array_filter($value)));
+        }
+        return $value ? [(int)$value] : [];
+    }
+
+    /**
+     * Submitted answers as grouping id => chosen group ids.
+     *
+     * @return int[][]|null
      */
     public function get_choices(): ?array {
         $data = $this->get_data();
@@ -86,7 +145,7 @@ class signup_form extends \moodleform {
         }
         $out = [];
         foreach (array_keys($this->_customdata['sets']) as $gid) {
-            $out[$gid] = (int)($data->{'g' . $gid} ?? 0);
+            $out[$gid] = $this->chosen($data, $gid);
         }
         return $out;
     }

@@ -62,9 +62,46 @@ function groupsignup_prepare_record(stdClass $data): stdClass {
     $data->groupingids = implode(',', array_values(array_unique(array_filter(array_map('intval', $ids)))));
     $data->allowchange = empty($data->allowchange) ? 0 : 1;
     $data->maxpergroup = max(0, (int)($data->maxpergroup ?? 0));
+    $data->minchoices = max(1, (int)($data->minchoices ?? 1));
+    $data->maxchoices = max($data->minchoices, (int)($data->maxchoices ?? 1));
+    $data->showmembers = min(2, max(0, (int)($data->showmembers ?? 0)));
+    $data->sortby = empty($data->sortby) ? 0 : 1;
+    $data->timeopen = (int)($data->timeopen ?? 0);
+    $data->timeclose = (int)($data->timeclose ?? 0);
     $data->completionsignup = empty($data->completionsignup) ? 0 : 1;
     $data->timemodified = time();
     return $data;
+}
+
+/**
+ * Save the per-group limits from the settings form (fields limit_<groupid>).
+ *
+ * An empty field removes the group's own limit, so the activity's "Most students per group" applies.
+ * A number (0 = no limit) is that group's own limit. Groups whose field is not in the data are left alone.
+ *
+ * @param int $id groupsignup id
+ * @param stdClass $data form data
+ */
+function groupsignup_save_limits(int $id, stdClass $data): void {
+    global $DB;
+    foreach ((array)$data as $key => $value) {
+        if (!preg_match('/^limit_(\d+)$/', $key, $m)) {
+            continue;
+        }
+        $groupid = (int)$m[1];
+        $params = ['groupsignupid' => $id, 'groupid' => $groupid];
+        $value = trim((string)$value);
+        if ($value === '') {
+            $DB->delete_records('groupsignup_limit', $params);
+            continue;
+        }
+        $max = max(0, (int)$value);
+        if ($existing = $DB->get_record('groupsignup_limit', $params)) {
+            $DB->set_field('groupsignup_limit', 'maxmembers', $max, ['id' => $existing->id]);
+        } else {
+            $DB->insert_record('groupsignup_limit', (object)($params + ['maxmembers' => $max]));
+        }
+    }
 }
 
 /**
@@ -76,7 +113,9 @@ function groupsignup_prepare_record(stdClass $data): stdClass {
  */
 function groupsignup_add_instance(stdClass $data, $mform = null): int {
     global $DB;
-    return (int)$DB->insert_record('groupsignup', groupsignup_prepare_record($data));
+    $id = (int)$DB->insert_record('groupsignup', groupsignup_prepare_record($data));
+    groupsignup_save_limits($id, $data);
+    return $id;
 }
 
 /**
@@ -89,7 +128,9 @@ function groupsignup_add_instance(stdClass $data, $mform = null): int {
 function groupsignup_update_instance(stdClass $data, $mform = null): bool {
     global $DB;
     $data->id = $data->instance;
-    return $DB->update_record('groupsignup', groupsignup_prepare_record($data));
+    $DB->update_record('groupsignup', groupsignup_prepare_record($data));
+    groupsignup_save_limits((int)$data->id, $data);
+    return true;
 }
 
 /**
@@ -103,6 +144,7 @@ function groupsignup_delete_instance($id): bool {
     if (!$DB->record_exists('groupsignup', ['id' => $id])) {
         return false;
     }
+    $DB->delete_records('groupsignup_limit', ['groupsignupid' => $id]);
     $DB->delete_records('groupsignup', ['id' => $id]);
     return true;
 }

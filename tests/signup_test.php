@@ -16,6 +16,11 @@
 
 namespace mod_groupsignup;
 
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/mod/groupsignup/lib.php');
+
 use mod_groupsignup\local\signup;
 
 /**
@@ -174,7 +179,10 @@ final class signup_test extends \advanced_testcase {
         require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
         require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
         $this->setAdminUser();
-        $instance = $this->make();
+        $instance = $this->make(['maxpergroup' => 4, 'showmembers' => 2, 'maxchoices' => 2]);
+        $DB->insert_record('groupsignup_limit', [
+            'groupsignupid' => $instance->id, 'groupid' => $this->g['Chem B'], 'maxmembers' => 7,
+        ]);
 
         $bc = new \backup_controller(
             \backup::TYPE_1COURSE,
@@ -210,6 +218,14 @@ final class signup_test extends \advanced_testcase {
         }
         $this->assertSame(['Teachers', 'Sections'], $names);
         $this->assertNotEquals($instance->groupingids, $restored->groupingids);
+        $this->assertEquals(4, $restored->maxpergroup);
+        $this->assertEquals(2, $restored->showmembers);
+        $this->assertEquals(2, $restored->maxchoices);
+        $limit = $DB->get_record('groupsignup_limit', ['groupsignupid' => $restored->id], '*', MUST_EXIST);
+        $newgroup = $DB->get_record('groups', ['id' => $limit->groupid], '*', MUST_EXIST);
+        $this->assertEquals($newcourse->id, $newgroup->courseid);
+        $this->assertSame('Chem B', $newgroup->name);
+        $this->assertEquals(7, $limit->maxmembers);
     }
 
     public function test_limit_blocks_full_groups(): void {
@@ -258,5 +274,83 @@ final class signup_test extends \advanced_testcase {
         $this->assertSame(0, $s->limit());
         $this->assertNull($s->places_left($this->g['Chem A'], 0));
         $this->assertSame([], $s->options(0)[$this->gg['Sections']]['full']);
+    }
+
+    public function test_several_answers_per_question(): void {
+        $gen = $this->getDataGenerator();
+        $instance = $gen->create_module('groupsignup', [
+            'course' => $this->course->id,
+            'groupingids' => (string)$this->gg['Sections'],
+            'minchoices' => 1,
+            'maxchoices' => 2,
+        ]);
+        $s = new signup($instance);
+        $user = $gen->create_and_enrol($this->course, 'student');
+        $both = [$this->g['Chem A'], $this->g['Chem B']];
+        $s->save($user->id, [$this->gg['Sections'] => $both]);
+        $this->assertTrue(groups_is_member($this->g['Chem A'], $user->id));
+        $this->assertTrue(groups_is_member($this->g['Chem B'], $user->id));
+        $this->assertTrue($s->is_complete($user->id));
+        $this->assertEqualsCanonicalizing($both, $s->current_all($user->id)[$this->gg['Sections']]);
+        // Dropping one answer leaves that group.
+        $s->save($user->id, [$this->gg['Sections'] => [$this->g['Chem B']]]);
+        $this->assertFalse(groups_is_member($this->g['Chem A'], $user->id));
+
+        // Minimum 2: one answer is not enough, and one membership is not complete.
+        $instance->minchoices = 2;
+        $s = new signup($instance);
+        $this->assertFalse($s->is_complete($user->id));
+        $this->expectException(\moodle_exception::class);
+        $s->save($user->id, [$this->gg['Sections'] => [$this->g['Chem A']]]);
+    }
+
+    public function test_group_own_limit_overrides_default(): void {
+        global $DB;
+        $gen = $this->getDataGenerator();
+        $instance = $gen->create_module('groupsignup', [
+            'course' => $this->course->id,
+            'groupingids' => (string)$this->gg['Sections'],
+            'maxpergroup' => 5,
+        ]);
+        foreach (['Chem A' => 1, 'Chem B' => 0] as $name => $max) {
+            $DB->insert_record('groupsignup_limit', [
+                'groupsignupid' => $instance->id, 'groupid' => $this->g[$name], 'maxmembers' => $max,
+            ]);
+        }
+        $s = new signup($instance);
+        $this->assertSame(1, $s->limit_for($this->g['Chem A']));
+        $this->assertSame(0, $s->limit_for($this->g['Chem B']));
+        $this->assertSame(5, $s->limit_for($this->g['Smith']));
+        $a = $gen->create_and_enrol($this->course, 'student');
+        $b = $gen->create_and_enrol($this->course, 'student');
+        $s->save($a->id, [$this->gg['Sections'] => $this->g['Chem A']]);
+        $s = new signup($instance);
+        $this->assertSame(0, $s->places_left($this->g['Chem A'], $b->id));
+        $this->assertNull($s->places_left($this->g['Chem B'], $b->id));
+    }
+
+    public function test_save_limits_from_form(): void {
+        global $DB;
+        $instance = $this->make();
+        groupsignup_save_limits($instance->id, (object)['limit_' . $this->g['Chem A'] => '3', 'limit_' . $this->g['Chem B'] => '']);
+        $this->assertEquals(3, $DB->get_field('groupsignup_limit', 'maxmembers', ['groupid' => $this->g['Chem A']]));
+        $this->assertFalse($DB->record_exists('groupsignup_limit', ['groupid' => $this->g['Chem B']]));
+        groupsignup_save_limits($instance->id, (object)['limit_' . $this->g['Chem A'] => '']);
+        $this->assertFalse($DB->record_exists('groupsignup_limit', ['groupsignupid' => $instance->id]));
+    }
+
+    public function test_sort_by_creation_order(): void {
+        // Teachers were created Smith, then Jones.
+        $s = new signup($this->make(['sortby' => 1]));
+        $this->assertSame(['Smith', 'Jones'], array_values($s->sets()[$this->gg['Teachers']]->groups));
+    }
+
+    public function test_open_and_close_dates(): void {
+        $now = time();
+        $s = new signup($this->make(['timeopen' => $now + 3600, 'timeclose' => $now + 7200]));
+        $this->assertSame('notyetopen', $s->state($now));
+        $this->assertSame('open', $s->state($now + 3600));
+        $this->assertSame('closed', $s->state($now + 7200));
+        $this->assertSame('open', (new signup($this->make()))->state($now));
     }
 }
