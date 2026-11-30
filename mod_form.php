@@ -68,6 +68,10 @@ class mod_groupsignup_mod_form extends moodleform_mod {
         $mform->addElement('advcheckbox', 'allowchange', get_string('allowchange', 'groupsignup'));
         $mform->setDefault('allowchange', 1);
         $mform->addHelpButton('allowchange', 'allowchange', 'groupsignup');
+        $mform->addElement('text', 'maxpergroup', get_string('maxpergroup', 'groupsignup'), ['size' => 4]);
+        $mform->setType('maxpergroup', PARAM_INT);
+        $mform->setDefault('maxpergroup', 0);
+        $mform->addHelpButton('maxpergroup', 'maxpergroup', 'groupsignup');
 
         $this->standard_coursemodule_elements();
         $this->add_action_buttons();
@@ -97,6 +101,9 @@ class mod_groupsignup_mod_form extends moodleform_mod {
         $errors = parent::validation($data, $files);
         if (empty($data['groupingids'])) {
             $errors['groupingids'] = get_string('required');
+        }
+        if (isset($data['maxpergroup']) && (int)$data['maxpergroup'] < 0) {
+            $errors['maxpergroup'] = get_string('maxpergroupinvalid', 'groupsignup');
         }
         return $errors;
     }

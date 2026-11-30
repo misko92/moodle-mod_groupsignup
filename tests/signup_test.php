@@ -211,4 +211,52 @@ final class signup_test extends \advanced_testcase {
         $this->assertSame(['Teachers', 'Sections'], $names);
         $this->assertNotEquals($instance->groupingids, $restored->groupingids);
     }
+
+    public function test_limit_blocks_full_groups(): void {
+        $gen = $this->getDataGenerator();
+        $instance = $gen->create_module('groupsignup', [
+            'course' => $this->course->id,
+            'groupingids' => (string)$this->gg['Sections'],
+            'maxpergroup' => 2,
+        ]);
+        $s = new signup($instance);
+        $a = $gen->create_and_enrol($this->course, 'student');
+        $b = $gen->create_and_enrol($this->course, 'student');
+        $c = $gen->create_and_enrol($this->course, 'student');
+        $teacher = $gen->create_and_enrol($this->course, 'editingteacher');
+        // A teacher in the group takes no place.
+        groups_add_member($this->g['Chem A'], $teacher->id);
+        $s->save($a->id, [$this->gg['Sections'] => $this->g['Chem A']]);
+        $this->assertSame(1, (new signup($instance))->places_left($this->g['Chem A'], $c->id));
+        $s->save($b->id, [$this->gg['Sections'] => $this->g['Chem A']]);
+
+        $s = new signup($instance);
+        $this->assertSame(2, $s->count($this->g['Chem A']));
+        $this->assertSame(0, $s->places_left($this->g['Chem A'], $c->id));
+        // A member keeps their place, so re-saving the same answer still works.
+        $this->assertSame(1, $s->places_left($this->g['Chem A'], $a->id));
+        $s->save($a->id, [$this->gg['Sections'] => $this->g['Chem A']]);
+
+        $options = $s->options($c->id)[$this->gg['Sections']];
+        $this->assertSame([$this->g['Chem A']], $options['full']);
+        $this->assertStringContainsString('(full)', $options['labels'][$this->g['Chem A']]);
+        $this->assertStringContainsString('(2 left)', $options['labels'][$this->g['Chem B']]);
+
+        try {
+            $s->save($c->id, [$this->gg['Sections'] => $this->g['Chem A']]);
+            $this->fail('Expected groupfull');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('groupfull', $e->errorcode);
+        }
+        $this->assertFalse(groups_is_member($this->g['Chem A'], $c->id));
+        $s->save($c->id, [$this->gg['Sections'] => $this->g['Chem B']]);
+        $this->assertTrue(groups_is_member($this->g['Chem B'], $c->id));
+    }
+
+    public function test_no_limit_by_default(): void {
+        $s = new signup($this->make());
+        $this->assertSame(0, $s->limit());
+        $this->assertNull($s->places_left($this->g['Chem A'], 0));
+        $this->assertSame([], $s->options(0)[$this->gg['Sections']]['full']);
+    }
 }

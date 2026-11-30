@@ -40,5 +40,15 @@ function xmldb_groupsignup_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026112801, 'groupsignup');
     }
 
+    if ($oldversion < 2026113000) {
+        // Optional limit on how many students can sign up for each group.
+        $table = new xmldb_table('groupsignup');
+        $field = new xmldb_field('maxpergroup', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'allowchange');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026113000, 'groupsignup');
+    }
+
     return true;
 }

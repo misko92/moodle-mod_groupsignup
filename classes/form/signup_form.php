@@ -23,7 +23,8 @@ require_once($CFG->libdir . '/formslib.php');
 /**
  * The student's form: one required dropdown per grouping.
  *
- * Custom data: 'sets' (from signup::sets()), 'current' (grouping id => group id), 'locked' (bool).
+ * Custom data: 'sets' (from signup::sets()), 'current' (grouping id => group id), 'locked' (bool),
+ * 'options' (from signup::options(): labels with places left, and the full groups, which are shown but disabled).
  *
  * @package    mod_groupsignup
  * @copyright  2026 misko92
@@ -35,9 +36,15 @@ class signup_form extends \moodleform {
         $mform = $this->_form;
         $sets = $this->_customdata['sets'];
         $current = $this->_customdata['current'];
+        $options = $this->_customdata['options'] ?? [];
         foreach ($sets as $gid => $set) {
             $name = 'g' . $gid;
-            $mform->addElement('select', $name, $set->name, ['' => get_string('choosedots')] + $set->groups);
+            $labels = $options[$gid]['labels'] ?? $set->groups;
+            $full = $options[$gid]['full'] ?? [];
+            $select = $mform->addElement('select', $name, $set->name, ['' => get_string('choosedots')]);
+            foreach ($labels as $groupid => $label) {
+                $select->addOption($label, $groupid, in_array($groupid, $full) ? ['disabled' => 'disabled'] : null);
+            }
             $mform->setType($name, PARAM_INT);
             $mform->addRule($name, get_string('required'), 'required', null, 'client');
             if (!empty($current[$gid])) {
@@ -57,8 +64,11 @@ class signup_form extends \moodleform {
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
         foreach ($this->_customdata['sets'] as $gid => $set) {
-            if (empty($data['g' . $gid]) || !isset($set->groups[(int)$data['g' . $gid]])) {
+            $chosen = (int)($data['g' . $gid] ?? 0);
+            if (!$chosen || !isset($set->groups[$chosen])) {
                 $errors['g' . $gid] = get_string('required');
+            } else if (in_array($chosen, $this->_customdata['options'][$gid]['full'] ?? [])) {
+                $errors['g' . $gid] = get_string('groupfull', 'groupsignup', $set->groups[$chosen]);
             }
         }
         return $errors;

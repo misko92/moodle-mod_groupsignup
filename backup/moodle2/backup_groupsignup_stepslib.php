@@ -29,7 +29,7 @@ class backup_groupsignup_activity_structure_step extends backup_activity_structu
     #[\Override]
     protected function define_structure() {
         $groupsignup = new backup_nested_element('groupsignup', ['id'], [
-            'name', 'intro', 'introformat', 'groupingids', 'allowchange', 'completionsignup', 'timemodified',
+            'name', 'intro', 'introformat', 'groupingids', 'allowchange', 'maxpergroup', 'completionsignup', 'timemodified',
         ]);
         $groupsignup->set_source_table('groupsignup', ['id' => backup::VAR_ACTIVITYID]);
         $groupsignup->annotate_files('mod_groupsignup', 'intro', null);

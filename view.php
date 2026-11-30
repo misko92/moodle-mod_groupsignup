@@ -55,10 +55,24 @@ if ($cansignup && $sets) {
     $current = $signup->current($USER->id);
     $complete = $signup->is_complete($USER->id);
     $locked = $complete && empty($instance->allowchange);
-    $form = new signup_form($url, ['sets' => $sets, 'current' => $current, 'locked' => $locked, 'cmid' => $cm->id]);
+    $form = new signup_form($url, [
+        'sets' => $sets,
+        'current' => $current,
+        'locked' => $locked,
+        'cmid' => $cm->id,
+        'options' => $signup->options($USER->id),
+    ]);
     if (!$locked && ($choices = $form->get_choices())) {
         require_sesskey();
-        $signup->save($USER->id, $choices);
+        try {
+            $signup->save($USER->id, $choices);
+        } catch (moodle_exception $e) {
+            // Someone else took the last place between showing the form and saving it.
+            if ($e->errorcode !== 'groupfull') {
+                throw $e;
+            }
+            redirect($url, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
         // The group membership events update completion; this covers a save that changed nothing.
         $completion = new completion_info($course);
         if ($completion->is_enabled($cm) == COMPLETION_TRACKING_AUTOMATIC) {
@@ -128,7 +142,8 @@ if ($sets && has_capability('mod/groupsignup:viewreport', $context)) {
     $missing = [];
     foreach ($sets as $gid => $set) {
         $table = new html_table();
-        $table->head = [$set->name, get_string('students')];
+        $limit = $signup->limit();
+        $table->head = [$set->name, $limit ? get_string('studentsoflimit', 'groupsignup', $limit) : get_string('students')];
         $table->attributes['class'] = 'generaltable w-auto';
         $answered = [];
         foreach ($set->groups as $groupid => $groupname) {

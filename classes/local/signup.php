@@ -36,6 +36,9 @@ class signup {
     /** @var array|null cached sets */
     protected ?array $sets = null;
 
+    /** @var int[]|null cached ids of the course's active students (users who can sign up) */
+    protected ?array $studentids = null;
+
     /**
      * Constructor.
      *
@@ -123,6 +126,77 @@ class signup {
     }
 
     /**
+     * Most students per group, 0 = no limit.
+     *
+     * @return int
+     */
+    public function limit(): int {
+        return max(0, (int)($this->instance->maxpergroup ?? 0));
+    }
+
+    /**
+     * Number of students in a group. Only active students count, so teachers in a group take no place.
+     *
+     * @param int $groupid
+     * @return int
+     */
+    public function count(int $groupid): int {
+        if ($this->studentids === null) {
+            $context = \context_course::instance((int)$this->instance->course);
+            $this->studentids = array_map('intval', array_keys(
+                get_enrolled_users($context, 'mod/groupsignup:signup', 0, 'u.id', null, 0, 0, true)
+            ));
+        }
+        $members = array_map('intval', array_keys(groups_get_members($groupid, 'u.id')));
+        return count(array_intersect($members, $this->studentids));
+    }
+
+    /**
+     * Places left in a group for this user.
+     *
+     * @param int $groupid
+     * @param int $userid a user already in the group keeps their place
+     * @return int|null null when there is no limit
+     */
+    public function places_left(int $groupid, int $userid): ?int {
+        $limit = $this->limit();
+        if (!$limit) {
+            return null;
+        }
+        if (groups_is_member($groupid, $userid)) {
+            return max(1, $limit - $this->count($groupid) + 1);
+        }
+        return max(0, $limit - $this->count($groupid));
+    }
+
+    /**
+     * The answers as the user sees them: the group name plus "(full)" or "(n places left)" when there is a limit.
+     *
+     * @param int $userid
+     * @return array grouping id => ['labels' => group id => label, 'full' => group ids the user cannot pick]
+     */
+    public function options(int $userid): array {
+        $out = [];
+        foreach ($this->sets() as $gid => $set) {
+            $labels = [];
+            $full = [];
+            foreach ($set->groups as $groupid => $name) {
+                $left = $this->places_left($groupid, $userid);
+                if ($left === null) {
+                    $labels[$groupid] = $name;
+                } else if ($left === 0) {
+                    $labels[$groupid] = get_string('groupfulllabel', 'groupsignup', $name);
+                    $full[] = $groupid;
+                } else {
+                    $labels[$groupid] = get_string('placesleft', 'groupsignup', ['name' => $name, 'left' => $left]);
+                }
+            }
+            $out[$gid] = ['labels' => $labels, 'full' => $full];
+        }
+        return $out;
+    }
+
+    /**
      * Clear answers: take the given users out of every group of the chosen questions.
      *
      * Used at the start of a new term so everyone signs up again. Groups outside the activity's
@@ -167,6 +241,9 @@ class signup {
             $chosen = (int)($choices[$gid] ?? 0);
             if (!isset($set->groups[$chosen])) {
                 throw new \moodle_exception('invalidchoice', 'mod_groupsignup');
+            }
+            if ($this->places_left($chosen, $userid) === 0) {
+                throw new \moodle_exception('groupfull', 'mod_groupsignup', '', $set->groups[$chosen]);
             }
         }
         foreach ($sets as $gid => $set) {

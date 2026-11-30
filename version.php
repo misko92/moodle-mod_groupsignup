@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'mod_groupsignup';
-$plugin->version   = 2026112803;
-$plugin->release   = '0.3.1';
+$plugin->version   = 2026113000;
+$plugin->release   = '0.4.0';
 $plugin->requires  = 2026042000; // Moodle 5.2.
 $plugin->supported = [502, 503];
 $plugin->maturity  = MATURITY_BETA;

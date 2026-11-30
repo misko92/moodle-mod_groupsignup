@@ -61,6 +61,7 @@ function groupsignup_prepare_record(stdClass $data): stdClass {
     }
     $data->groupingids = implode(',', array_values(array_unique(array_filter(array_map('intval', $ids)))));
     $data->allowchange = empty($data->allowchange) ? 0 : 1;
+    $data->maxpergroup = max(0, (int)($data->maxpergroup ?? 0));
     $data->completionsignup = empty($data->completionsignup) ? 0 : 1;
     $data->timemodified = time();
     return $data;
