@@ -127,4 +127,3 @@ Feature: Students sign up for one group per grouping in a single form
     And the following should exist in the "generaltable" table:
       | Full name              | Periods  | Sections     |
       | Sam Student            | Period 2 | Not answered |
-
