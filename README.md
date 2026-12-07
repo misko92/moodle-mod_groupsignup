@@ -25,6 +25,9 @@ set elsewhere, such as group calendar events for "Chem B" only.
   students on the Groups page).
 - Completion rule "Answer every question". It stays correct when a teacher changes groups by hand.
 - Teacher overview: students per group, and a list of who has not signed up yet.
+- Students' answers: one table of every student's answers, with **Change** to set a student's answers as
+  a teacher (any group, even a full one; works when answers are locked or the sign-up is closed; a question
+  can be set back to "Not answered"). Capability `mod/groupsignup:editanswers` (editing teachers, managers).
 - Backup/restore and duplication: groupings are remapped to the restored course.
 - No personal data of its own: answers are ordinary course group memberships.
 - English and Spanish (es, es_mx) strings.

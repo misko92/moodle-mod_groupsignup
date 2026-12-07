@@ -29,10 +29,10 @@ use mod_groupsignup\local\signup;
  * @package    mod_groupsignup
  * @copyright  2026 misko92
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_groupsignup\local\signup
- * @covers     \mod_groupsignup\completion\custom_completion
- * @covers     \mod_groupsignup\observer
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_groupsignup\local\signup::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_groupsignup\completion\custom_completion::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_groupsignup\observer::class)]
 final class signup_test extends \advanced_testcase {
     /** @var \stdClass course */
     protected $course;
@@ -352,5 +352,49 @@ final class signup_test extends \advanced_testcase {
         $this->assertSame('open', $s->state($now + 3600));
         $this->assertSame('closed', $s->state($now + 7200));
         $this->assertSame('open', (new signup($this->make()))->state($now));
+    }
+
+    /**
+     * Teacher changes: a full group can be picked, a question can be left unanswered, wrong groups are refused.
+     */
+    public function test_teacher_set_answers(): void {
+        $gen = $this->getDataGenerator();
+        $instance = $gen->create_module('groupsignup', [
+            'course' => $this->course->id,
+            'groupingids' => $this->gg['Teachers'] . ',' . $this->gg['Sections'],
+            'maxpergroup' => 1,
+            'allowchange' => 0,
+        ]);
+        $a = $gen->create_and_enrol($this->course, 'student');
+        $b = $gen->create_and_enrol($this->course, 'student');
+        (new signup($instance))->save($a->id, [$this->gg['Teachers'] => $this->g['Smith'],
+            $this->gg['Sections'] => $this->g['Chem A']]);
+
+        // Chem A is full (limit 1), but a teacher can still put b there; Teachers left unanswered.
+        $s = new signup($instance);
+        $this->assertSame(1, $s->set_answers($b->id, [$this->gg['Sections'] => [$this->g['Chem A']]]));
+        $this->assertTrue(groups_is_member($this->g['Chem A'], $b->id));
+        $this->assertSame(2, (new signup($instance))->count($this->g['Chem A']));
+
+        // Moving a: Smith -> unanswered, Chem A -> Chem B.
+        $this->assertSame(3, (new signup($instance))->set_answers($a->id, [$this->gg['Teachers'] => [],
+            $this->gg['Sections'] => [$this->g['Chem B']]]));
+        $this->assertFalse(groups_is_member($this->g['Smith'], $a->id));
+        $this->assertFalse(groups_is_member($this->g['Chem A'], $a->id));
+        $this->assertTrue(groups_is_member($this->g['Chem B'], $a->id));
+        $this->assertFalse((new signup($instance))->is_complete($a->id));
+
+        // A group from another question, or a loose group, is refused.
+        foreach ([$this->g['Smith'], $this->g['Loose']] as $wrong) {
+            try {
+                (new signup($instance))->set_answers($a->id, [$this->gg['Sections'] => [$wrong]]);
+                $this->fail('expected invalidchoice');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('invalidchoice', $e->errorcode);
+            }
+        }
+        // More answers than allowed is refused.
+        $this->expectException(\moodle_exception::class);
+        (new signup($instance))->set_answers($a->id, [$this->gg['Sections'] => [$this->g['Chem A'], $this->g['Chem B']]]);
     }
 }

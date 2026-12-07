@@ -185,13 +185,19 @@ if ($sets && has_capability('mod/groupsignup:viewreport', $context)) {
         true
     );
     echo $OUTPUT->heading(get_string('overview', 'groupsignup'), 3);
+    $buttons = $OUTPUT->single_button(
+        new moodle_url('/mod/groupsignup/answers.php', ['id' => $cm->id]),
+        get_string('answers', 'groupsignup'),
+        'get'
+    );
     if (has_capability('mod/groupsignup:reset', $context)) {
-        echo html_writer::div($OUTPUT->single_button(
+        $buttons .= $OUTPUT->single_button(
             new moodle_url('/mod/groupsignup/clear.php', ['id' => $cm->id]),
             get_string('clearanswers', 'groupsignup'),
             'get'
-        ), 'mb-3');
+        );
     }
+    echo html_writer::div($buttons, 'mb-3 d-flex flex-wrap gap-2');
     echo html_writer::tag('p', get_string('overviewinfo', 'groupsignup', count($students)));
     $missing = [];
     foreach ($sets as $gid => $set) {
@@ -218,11 +224,19 @@ if ($sets && has_capability('mod/groupsignup:viewreport', $context)) {
     echo $OUTPUT->heading(get_string('notsignedup', 'groupsignup', count($missing)), 4);
     if ($missing) {
         $items = [];
+        $canedit = has_capability('mod/groupsignup:editanswers', $context);
         foreach ($missing as $u) {
-            $items[] = html_writer::link(
+            $item = html_writer::link(
                 new moodle_url('/user/view.php', ['id' => $u->id, 'course' => $course->id]),
                 fullname($u)
             );
+            if ($canedit) {
+                $item .= ' · ' . html_writer::link(
+                    new moodle_url('/mod/groupsignup/answers.php', ['id' => $cm->id, 'userid' => $u->id]),
+                    get_string('change', 'groupsignup')
+                );
+            }
+            $items[] = $item;
         }
         echo html_writer::alist($items);
     }

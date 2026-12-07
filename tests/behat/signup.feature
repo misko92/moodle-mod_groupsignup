@@ -106,3 +106,25 @@ Feature: Students sign up for one group per grouping in a single form
     When I am on the "Late signup" "groupsignup activity" page logged in as "student1"
     Then I should see "Sign-up is closed and you have not signed up."
     And "Save" "button" should not exist
+
+  Scenario: The teacher changes a student's answer even when answers are locked
+    Given the following "group members" exist:
+      | user     | group |
+      | student1 | p1    |
+      | student1 | ca    |
+    And I am on the "Class signup" "groupsignup activity" page logged in as "teacher1"
+    When I press "Students' answers"
+    Then the following should exist in the "generaltable" table:
+      | Full name              | Periods  | Sections     |
+      | Sam Student            | Period 1 | Chem A       |
+      | Sue Student            | Not answered | Not answered |
+    And I click on "Change" "link" in the "Sam Student" "table_row"
+    And I should see "Change answers: Sam Student"
+    And I set the field "Periods" to "Period 2 (0)"
+    And I set the field "Sections" to "Not answered"
+    And I press "Save"
+    And I should see "Saved the answers for Sam Student."
+    And the following should exist in the "generaltable" table:
+      | Full name              | Periods  | Sections     |
+      | Sam Student            | Period 2 | Not answered |
+

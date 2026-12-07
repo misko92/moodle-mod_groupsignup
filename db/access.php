@@ -61,6 +61,16 @@ $capabilities = [
             'manager' => CAP_ALLOW,
         ],
     ],
+    'mod/groupsignup:editanswers' => [
+        'riskbitmask' => RISK_PERSONAL,
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+        'clonepermissionsfrom' => 'mod/groupsignup:reset',
+    ],
     'mod/groupsignup:viewreport' => [
         'riskbitmask' => RISK_PERSONAL,
         'captype' => 'read',

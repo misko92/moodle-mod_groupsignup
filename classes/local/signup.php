@@ -361,8 +361,47 @@ class signup {
             }
             $chosen[$gid] = $ids;
         }
+        return $this->apply($userid, $chosen);
+    }
+
+    /**
+     * A teacher sets a student's answers: no limit, open/close or "allow changes" checks, and a question
+     * may be left unanswered (the student leaves all of its groups).
+     *
+     * @param int $userid
+     * @param array $choices grouping id => group id(s); missing or empty = not answered
+     * @return int number of membership changes made
+     * @throws \moodle_exception when a group is not one of that question's, or more than max_choices() are given
+     */
+    public function set_answers(int $userid, array $choices): int {
+        global $CFG;
+        require_once($CFG->dirroot . '/group/lib.php');
+        $chosen = [];
+        foreach ($this->sets() as $gid => $set) {
+            $ids = array_values(array_unique(array_filter(array_map('intval', (array)($choices[$gid] ?? [])))));
+            if (count($ids) > $this->max_choices()) {
+                throw new \moodle_exception('invalidchoice', 'mod_groupsignup');
+            }
+            foreach ($ids as $groupid) {
+                if (!isset($set->groups[$groupid])) {
+                    throw new \moodle_exception('invalidchoice', 'mod_groupsignup');
+                }
+            }
+            $chosen[$gid] = $ids;
+        }
+        return $this->apply($userid, $chosen);
+    }
+
+    /**
+     * Join the chosen groups of each question and leave the question's other groups.
+     *
+     * @param int $userid
+     * @param array $chosen grouping id => group ids (checked)
+     * @return int number of membership changes made
+     */
+    protected function apply(int $userid, array $chosen): int {
         $changes = 0;
-        foreach ($sets as $gid => $set) {
+        foreach ($this->sets() as $gid => $set) {
             foreach (array_keys($set->groups) as $groupid) {
                 $member = groups_is_member($groupid, $userid);
                 $wanted = in_array($groupid, $chosen[$gid], true);
